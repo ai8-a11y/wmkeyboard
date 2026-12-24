@@ -473,11 +473,11 @@
          initialisers that run before the first activity. See WMApplication. -->
     <application
         android:name="com.wasimaster.wmkeyboard.app.WMApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:backupAgent="com.wasimaster.wmkeyboard.app.WMBackupAgent"
         android:fullBackupOnly="true"
-        android:usesCleartextTraffic="true"
-        android:requestLegacyExternalStorage="true"
+        android:usesCleartextTraffic="false"
+        android:requestLegacyExternalStorage="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
