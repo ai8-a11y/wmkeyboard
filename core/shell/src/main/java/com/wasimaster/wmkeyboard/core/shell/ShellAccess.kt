@@ -19,7 +19,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
-import java.io.File
 
 /** One shell command's result: [code] is the exit status, -1 on timeout. */
 data class ShellResult(val code: Int, val output: String) {
@@ -34,15 +33,14 @@ enum class ShellKind { NONE, SHIZUKU, ROOT }
  * `am start --windowingMode`, WM Shell's split command, `am task resize`,
  * secure settings, and the experimental emulated window's display and input.
  *
- * Two doors, both opt-in:
+ * One door, opt-in (privacy-modified build):
  *
  *  * **Shizuku** (or Sui): the user installs and starts it, then grants the
  *    keyboard on its prompt. Commands go through [ShellUserService], which
  *    Shizuku starts from this APK as the shell user.
- *  * **Root**: only once the user turns **Use root** on ([rootAllowed]); `su`
- *    is never touched before, so a root manager never prompts unasked.
  *
- * Shizuku wins when both are there: it needs no prompt per command.
+ * The root/`su` door is removed in this build: [rootAllowed] is pinned off
+ * and no `su` process is ever started.
  */
 object ShellAccess {
 
@@ -51,9 +49,15 @@ object ShellAccess {
     private const val BIND_TIMEOUT_MS = 5_000L
     private const val ROOT_TIMEOUT_MS = 10_000L
 
-    /** Set by the launcher's settings: may commands go through `su`? */
+    /**
+     * Pinned off in this privacy-modified build. Settings writes are
+     * accepted but ignored, so no command can ever take the `su` door.
+     */
     @Volatile
     var rootAllowed: Boolean = false
+        set(value) {
+            field = false
+        }
 
     private val _granted = MutableStateFlow(false)
 
@@ -128,50 +132,29 @@ object ShellAccess {
     }.getOrDefault(Request.UNAVAILABLE)
 
     /**
-     * Whether an `su` binary is on the usual paths. Says nothing about whether
-     * it will grant.
-     *
-     * Looked up on every read rather than once per process: KernelSU and
-     * APatch show `su` only to apps already allowed root, so an answer taken
-     * before the user allowed the keyboard stayed "no" for as long as the
-     * keyboard's process lived, hiding the Use root switch (#1512). A handful
-     * of stat calls.
+     * Always false in this privacy-modified build: the root door is removed,
+     * so the app never probes for an `su` binary either.
      */
     val suPresent: Boolean
-        get() = SU_PATHS.any { File(it).exists() } ||
-            System.getenv("PATH").orEmpty().split(':').any { it.isNotEmpty() && File(it, "su").exists() }
-
-    private val SU_PATHS = listOf(
-        "/system/bin/su",
-        "/system/xbin/su",
-        "/sbin/su",
-        "/su/bin/su",
-        "/debug_ramdisk/su",
-        "/data/adb/ksu/bin/su",
-        "/data/adb/ap/bin/su",
-    )
+        get() = false
 
     /** Which door a command would take now, without starting anything. */
     fun kind(): ShellKind = when {
         _granted.value -> ShellKind.SHIZUKU
-        rootAllowed && suPresent -> ShellKind.ROOT
         else -> ShellKind.NONE
     }
 
     val available: Boolean get() = kind() != ShellKind.NONE
 
-    /** Whether root may stand in when Shizuku is granted but its service will not come up. */
-    private val rootBackup: Boolean get() = rootAllowed && suPresent
+    /** Root fallback removed in this build; constant so call sites stay unchanged. */
+    private val rootBackup: Boolean get() = false
 
     /**
      * Runs [command] as the shell (or root); null when no door is open or it
      * failed to start.
      *
-     * Shizuku goes first, but when its user service never binds (seen with
-     * Shizuku forks such as Shizuku-next on a KernelSU phone) and the user
-     * has turned **Use root** on, the command goes through `su` instead of
-     * failing: before, root was never tried while Shizuku said "allowed", so
-     * every grant came back refused on a phone that had both.
+     * This privacy-modified build has no root fallback: if the Shizuku user
+     * service never binds, the command fails closed instead of trying `su`.
      */
     suspend fun exec(context: Context, command: String): ShellResult? = withContext(Dispatchers.IO) {
         when (kind()) {
@@ -182,14 +165,13 @@ object ShellAccess {
         }
     }
 
-    private suspend fun execRoot(command: String): ShellResult? = withTimeoutOrNull(ROOT_TIMEOUT_MS) {
-        runCatching { parse(ShellUserService.runCommand(listOf("su", "-c", command))) }.getOrNull()
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private suspend fun execRoot(command: String): ShellResult? = null
 
     /**
      * Runs [command] and reads its whole stdout as bytes, for binary output
-     * (`screencap -p`). Through the user service's pipe under Shizuku, or
-     * straight from `su`'s stdout under root. Null when no door is open, it
+     * (`screencap -p`). Through the user service's pipe under Shizuku.
+     * Null when no door is open, it
      * failed, or the output passed [maxBytes].
      */
     suspend fun execBytes(context: Context, command: String, maxBytes: Int = 64 * 1024 * 1024): ByteArray? =
@@ -207,17 +189,8 @@ object ShellAccess {
             }
         }
 
-    private suspend fun execRootBytes(command: String, maxBytes: Int): ByteArray? = withTimeoutOrNull(ROOT_TIMEOUT_MS) {
-        runCatching {
-            val process = ProcessBuilder(listOf("su", "-c", command))
-                .redirectError(ProcessBuilder.Redirect.to(java.io.File("/dev/null"))).start()
-            try {
-                process.inputStream.use { readCapped(it, maxBytes) }
-            } finally {
-                process.destroy()
-            }
-        }.getOrNull()
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private suspend fun execRootBytes(command: String, maxBytes: Int): ByteArray? = null
 
     private fun readCapped(input: java.io.InputStream, maxBytes: Int): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
