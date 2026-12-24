@@ -1,0 +1,91 @@
+name: Privacy-modified build
+
+# Builds the privacy-modified variant (branch privacy-modified-no-network)
+# on a GitHub runner instead of a small local machine:
+#   -Pwmkb.enableFdroid=true   no Google SDKs, no ML Kit telemetry path
+#   -Pwmkb.noInternet=true     no INTERNET permission in the manifest
+#   -Pwmkb.noLocation=true     no location permission
+#   -Pwmkb.nativeDelivery=false  native libraries ship in the APK, nothing
+#                                is fetched after install
+# The source changes on this branch additionally lock allowBackup and
+# cleartext traffic off, disable the root/shell path, and restrict voice
+# input to on-device or explicitly picked recognisers.
+#
+# No signing secrets are used here, by design: RELEASE_STORE_FILE is unset,
+# the project's signing block then resolves to no config and AGP emits an
+# unsigned APK. Download the artifact and sign it locally
+# (zipalign + apksigner) with the fixed local keystore before installing.
+# No API keys are passed either, so BuildConfig fields for opt-in tools
+# stay empty in this build.
+
+on:
+  push:
+    branches: [privacy-modified-no-network]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.daemon=false
+  WMKB_ENABLE_PLAY_STORE: "false"
+  WMKB_ENABLE_GMS: "false"
+
+jobs:
+  build:
+    name: Assemble IntlFast (unsigned, no-network)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The all-languages build peaks during resource linking; give the
+      # runner swap to absorb it, as the release workflow does.
+      - name: More swap for the build
+        run: |
+          sudo swapoff -a || true
+          dir=/mnt; [ -d "$dir" ] || dir=/
+          sudo fallocate -l 8G "$dir/wmkb-privacy.swap"
+          sudo chmod 600 "$dir/wmkb-privacy.swap"
+          sudo mkswap "$dir/wmkb-privacy.swap" > /dev/null
+          sudo swapon "$dir/wmkb-privacy.swap"
+          free -h
+
+      - name: Build privacy-modified APK (unsigned)
+        run: |
+          unset RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD
+          ./gradlew :app:assembleIntlFast \
+            -Pwmkb.enableFdroid=true \
+            -Pwmkb.noInternet=true \
+            -Pwmkb.noLocation=true \
+            -Pwmkb.nativeDelivery=false \
+            -Pkotlin.daemon.jvmargs=-Xmx4g \
+            --stacktrace
+
+      - name: List build outputs
+        run: |
+          find app/build/outputs/apk/intl/fast -name '*.apk' -exec ls -l {} \;
+          find app/build/outputs/apk/intl/fast -name '*.apk' -exec sha256sum {} \;
+          # Guard the unsigned-by-design contract: the fast APK must be the
+          # unsigned one AGP emits when no signing config resolves.
+          if ! find app/build/outputs/apk/intl/fast -name '*unsigned.apk' | grep -q .; then
+            echo "::error::Expected an unsigned APK under app/build/outputs/apk/intl/fast"
+            exit 1
+          fi
+
+      - name: Upload unsigned APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: wmkeyboard-privacy-modified-unsigned
+          path: app/build/outputs/apk/intl/fast/*.apk
+          if-no-files-found: error
+          retention-days: 7
