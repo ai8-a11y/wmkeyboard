@@ -160,13 +160,27 @@ class VoiceInputEngine(private val context: Context) {
         )
     }
 
+    /**
+     * Routes this privacy-modified build may ask: the on-device recognizer,
+     * or the one recognition service the user explicitly picked. The system
+     * default and every other installed recognizer are never tried, so voice
+     * audio is never handed to a network recognizer by fallback.
+     */
+    private fun privacyRoutes(allowOnDevice: Boolean): List<VoiceRoute> {
+        val phone = phone(allowOnDevice)
+        return VoiceRoutes.plan(phone).filter { route ->
+            route == VoiceRoute.OnDevice ||
+                (route is VoiceRoute.Service && route.component == phone.picked)
+        }
+    }
+
     /** Whether [packageName] came with the phone, updated since or not. */
     private fun preinstalled(packageName: String): Boolean = runCatching {
         context.packageManager.getApplicationInfo(packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
     }.getOrDefault(false)
 
     /** False on devices without any recognizer to ask (no GMS). */
-    fun isAvailable(): Boolean = VoiceRoutes.plan(phone(allowOnDevice = true)).isNotEmpty()
+    fun isAvailable(): Boolean = privacyRoutes(allowOnDevice = true).isNotEmpty()
 
     /**
      * Starts one utterance session; results stream to [listener]. Prefers
@@ -174,8 +188,8 @@ class VoiceInputEngine(private val context: Context) {
      * per-utterance beep that makes continuous dictation grating. A
      * recognizer that cannot take the phrase (it is not really installed, no
      * default is set, it does not know the language, it refuses the keyboard)
-     * hands it to the next one in [VoiceRoutes.plan], and one that fails on a
-     * language is remembered for it.
+     * hands it to the next safe route, and one that fails on a language is
+     * remembered for it.
      *
      * [formatting] asks the recognizer for punctuation and capital letters
      * (API 33+). Plain voice typing turns it off, because there the words are
@@ -206,9 +220,9 @@ class VoiceInputEngine(private val context: Context) {
     ) {
         cancel()
         lastErrorCode = 0
-        val all = VoiceRoutes.plan(phone(allowOnDevice))
+        val all = privacyRoutes(allowOnDevice)
         if (all.isEmpty()) {
-            // Nothing to ask but the default, which is not to be asked.
+            // Nothing safe to ask: no on-device recognizer and no picked service.
             main.post { listener.onError(ErrorKind.LANGUAGE) }
             return
         }
@@ -616,51 +630,15 @@ class VoiceInputEngine(private val context: Context) {
         )
     }
 
-    /** Downloads [languageTag]'s on-device model via the system recognizer. */
+    /**
+     * Downloads [languageTag]'s on-device model via the system recognizer.
+     *
+     * Disabled in this privacy-modified build: it always reports failure and
+     * never asks the system recognizer to fetch anything.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun downloadModel(languageTag: String, callback: ModelDownloadCallback) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        ) {
-            callback.onError()
-            return
-        }
-        val downloader = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        val intent = recognizerIntent(languageTag)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            downloader.triggerModelDownload(
-                intent,
-                ContextCompat.getMainExecutor(context),
-                object : ModelDownloadListener {
-                    override fun onProgress(completedPercent: Int) =
-                        callback.onProgress(completedPercent)
-
-                    override fun onSuccess() {
-                        downloader.destroy()
-                        // The earlier network fallback for this language is
-                        // stale now — the next session goes on-device.
-                        deaf -= VoiceRoute.OnDevice to languageTag
-                        callback.onSuccess()
-                    }
-
-                    override fun onScheduled() {
-                        downloader.destroy()
-                        callback.onScheduled()
-                    }
-
-                    override fun onError(error: Int) {
-                        downloader.destroy()
-                        callback.onError()
-                    }
-                },
-            )
-        } else {
-            // API 33: fire-and-forget — the system downloads in the
-            // background and support re-checks pick up the result.
-            downloader.triggerModelDownload(intent)
-            downloader.destroy()
-            deaf -= VoiceRoute.OnDevice to languageTag
-            callback.onScheduled()
-        }
+        callback.onError()
     }
 
     /** Locale-tag membership, tolerating region differences (bn ~ bn-BD). */
