@@ -7,9 +7,18 @@ name: Privacy-modified build
 #   -Pwmkb.noLocation=true     no location permission
 #   -Pwmkb.nativeDelivery=false  native libraries ship in the APK, nothing
 #                                is fetched after install
+#   -Pwmkb.abi=arm64-v8a       arm64 only, like the previous fast build;
+#                                carries ABI digit 2 in the versionCode, so
+#                                it installs over the 573 MB fast APK
 # The source changes on this branch additionally lock allowBackup and
 # cleartext traffic off, disable the root/shell path, and restrict voice
 # input to on-device or explicitly picked recognisers.
+#
+# This is the slim build: assembleIntlRelease enables R8 (isMinifyEnabled)
+# and resource shrinking (isShrinkResources) from the release build type,
+# which the previous IntlFast build deliberately switched off. Native
+# libraries stay fully packaged (nativeDelivery=false); nothing is moved
+# to a download manifest, so every on-device feature keeps working offline.
 #
 # No signing secrets are used here, by design: RELEASE_STORE_FILE is unset,
 # the project's signing block then resolves to no config and AGP emits an
@@ -33,9 +42,9 @@ env:
 
 jobs:
   build:
-    name: Assemble IntlFast (unsigned, no-network)
+    name: Assemble IntlRelease (unsigned, no-network, slim)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 
@@ -48,8 +57,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      # The all-languages build peaks during resource linking; give the
-      # runner swap to absorb it, as the release workflow does.
+      # The all-languages build peaks during resource linking and R8;
+      # give the runner swap to absorb it, as the release workflow does.
       - name: More swap for the build
         run: |
           sudo swapoff -a || true
@@ -60,10 +69,11 @@ jobs:
           sudo swapon "$dir/wmkb-privacy.swap"
           free -h
 
-      - name: Build privacy-modified APK (unsigned)
+      - name: Build privacy-modified APK (unsigned, R8 slim)
         run: |
           unset RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD
-          ./gradlew :app:assembleIntlFast \
+          ./gradlew :app:assembleIntlRelease \
+            -Pwmkb.abi=arm64-v8a \
             -Pwmkb.enableFdroid=true \
             -Pwmkb.noInternet=true \
             -Pwmkb.noLocation=true \
@@ -73,19 +83,19 @@ jobs:
 
       - name: List build outputs
         run: |
-          find app/build/outputs/apk/intl/fast -name '*.apk' -exec ls -l {} \;
-          find app/build/outputs/apk/intl/fast -name '*.apk' -exec sha256sum {} \;
-          # Guard the unsigned-by-design contract: the fast APK must be the
-          # unsigned one AGP emits when no signing config resolves.
-          if ! find app/build/outputs/apk/intl/fast -name '*unsigned.apk' | grep -q .; then
-            echo "::error::Expected an unsigned APK under app/build/outputs/apk/intl/fast"
+          find app/build/outputs/apk/intl/release -name '*.apk' -exec ls -l {} \;
+          find app/build/outputs/apk/intl/release -name '*.apk' -exec sha256sum {} \;
+          # Guard the unsigned-by-design contract: the release APK must be
+          # the unsigned one AGP emits when no signing config resolves.
+          if ! find app/build/outputs/apk/intl/release -name '*unsigned.apk' | grep -q .; then
+            echo "::error::Expected an unsigned APK under app/build/outputs/apk/intl/release"
             exit 1
           fi
 
       - name: Upload unsigned APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wmkeyboard-privacy-modified-unsigned
-          path: app/build/outputs/apk/intl/fast/*.apk
+          name: wmkeyboard-privacy-modified-release-unsigned
+          path: app/build/outputs/apk/intl/release/*.apk
           if-no-files-found: error
           retention-days: 7
