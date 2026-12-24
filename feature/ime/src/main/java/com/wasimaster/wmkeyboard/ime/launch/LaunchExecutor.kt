@@ -258,17 +258,14 @@ class LaunchExecutor(private val context: Context) {
     }
 
     /**
-     * The arm command, stepped to the system uid when the shell runs as root:
-     * XOS takes the call only from a privileged or platform-signed caller, and
-     * uid 0 has no package to check, so it is refused. A Shizuku started by
-     * root hands out uid 0 the same way (X6870). The uid is measured before
-     * the arm, so the measuring cannot eat into its 1300 ms.
+     * The arm command. This privacy-modified build never steps the call down
+     * through `su`: a shell running as uid 0, or one whose uid cannot be
+     * measured, is refused closed rather than handed a privileged call.
      */
     private suspend fun transsionArm(pkg: String): String? {
         val call = "service call activity_task $TRANSSION_ARM_TRANSACTION s16 $pkg i32 2 i32 0 i32 4"
         return when (measureShellUid()) {
-            0 -> "su 1000 sh -c '$call'"
-            null -> if (ShellAccess.suPresent) "su 1000 sh -c '$call'" else null
+            0, null -> null
             else -> call
         }
     }
