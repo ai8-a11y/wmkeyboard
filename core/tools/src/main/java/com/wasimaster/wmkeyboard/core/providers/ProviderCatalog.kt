@@ -48,55 +48,6 @@ data class ProviderEnv(
     val tesseract: Boolean = false,
     /**
      * The dictation engines this build can run, by engine id
-
-import com.wasimaster.wmkeyboard.config.BuildConfig
-import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
-import com.wasimaster.wmkeyboard.core.util.PlayServices
-import com.wasimaster.wmkeyboard.core.tools.offlinegif.OfflineGifPacks
-import com.wasimaster.wmkeyboard.core.modules.GoogleLibraries
-
-/**
- * Which build this is, as far as providers go. GitHub is the direct download:
- * neither the Play nor the F-Droid flag. Whether the build may reach the
- * network at all is a separate question, [ProviderEnv.offline], because the
- * no-internet APK is a GitHub build with the permission stripped.
- */
-enum class ProviderChannel {
-    PLAY, GITHUB, FDROID;
-
-    companion object {
-        val current: ProviderChannel
-            get() = when {
-                BuildConfig.ENABLE_FDROID -> FDROID
-                BuildConfig.ENABLE_PLAY_STORE -> PLAY
-                else -> GITHUB
-            }
-    }
-}
-
-/** What decides which providers can be listed and asked right now. */
-data class ProviderEnv(
-    val channel: ProviderChannel,
-    /** No internet permission: only providers on the phone can ever answer. */
-    val offline: Boolean,
-    /** ML Kit translation is compiled into this build (every one but F-Droid's). */
-    val onDeviceTranslate: Boolean,
-    /** Bergamot can translate here: Android 9 or later, its library in reach, and a network to fetch models. */
-    val bergamot: Boolean = false,
-    /** NLLB can translate here: a 64-bit phone with the memory for its model, and a network to fetch it. */
-    val nllb: Boolean = false,
-    /** At least one offline GIF pack is imported. */
-    val offlineGifPacks: Boolean,
-    /** The Google Home APIs can run: the build carries them and Play services is on the phone. */
-    val googleHome: Boolean = false,
-    /** The build carries the on-device AI runtime (every one but F-Droid's). */
-    val onDeviceAi: Boolean = false,
-    /** ML Kit's text recognizer is compiled into this build. */
-    val mlKitOcr: Boolean = false,
-    /** Tesseract can read here: its library is in this build. */
-    val tesseract: Boolean = false,
-    /**
-     * The dictation engines this build can run, by engine id
      * ([ProviderTypes.VOICE_ENGINES]). Every one unless a caller looked:
      * finding out loads each engine's native library, so only the Voice
      * typing page does (`availableVoiceEngines` in :core:settings), and
