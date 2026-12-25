@@ -9,6 +9,20 @@ name: Privacy-modified build
 #                                is fetched after install
 #   -Pwmkb.abi=arm64-v8a       arm64 only, like the previous fast build;
 #                                carries ABI digit 2 in the versionCode, so
+
+# Builds the privacy-modified variant (branch privacy-modified-no-network)
+# on a GitHub runner instead of a small local machine:
+#   -Pwmkb.enableFdroid=true   no Google SDKs, no ML Kit telemetry path
+#   -Pwmkb.geminiOnlyNetwork=true  INTERNET is declared, but NetLog and
+#                                InternetGate refuse every request except
+#                                Gemini Transcribe; all other network UI
+#                                stays hidden as in the offline build
+#   -Pwmkb.noLocation=true     no location permission
+#   -Pwmkb.nativeDelivery=true   small base APK: feature libraries are
+#                                pinned (assets/native/pins.tsv) and come
+#                                in later as hash-checked local imports
+#   -Pwmkb.abi=arm64-v8a       arm64 only, like the previous fast build;
+#                                carries ABI digit 2 in the versionCode, so
 #                                it installs over the 573 MB fast APK
 # The source changes on this branch additionally lock allowBackup and
 # cleartext traffic off, disable the root/shell path, and restrict voice
@@ -17,8 +31,9 @@ name: Privacy-modified build
 # This is the slim build: assembleIntlRelease enables R8 (isMinifyEnabled)
 # and resource shrinking (isShrinkResources) from the release build type,
 # which the previous IntlFast build deliberately switched off. Native
-# libraries stay fully packaged (nativeDelivery=false); nothing is moved
-# to a download manifest, so every on-device feature keeps working offline.
+# libraries use native delivery: the base APK stays small and each gated
+# library is imported on the phone from a local file, verified against
+# the pins table baked into the APK.
 #
 # No signing secrets are used here, by design: RELEASE_STORE_FILE is unset,
 # the project's signing block then resolves to no config and AGP emits an
@@ -42,7 +57,7 @@ env:
 
 jobs:
   build:
-    name: Assemble IntlRelease (unsigned, no-network, slim)
+    name: Assemble IntlRelease (unsigned, Gemini-only network, slim)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -75,9 +90,9 @@ jobs:
           ./gradlew :app:assembleIntlRelease \
             -Pwmkb.abi=arm64-v8a \
             -Pwmkb.enableFdroid=true \
-            -Pwmkb.noInternet=true \
+            -Pwmkb.geminiOnlyNetwork=true \
             -Pwmkb.noLocation=true \
-            -Pwmkb.nativeDelivery=false \
+            -Pwmkb.nativeDelivery=true \
             -Pkotlin.daemon.jvmargs=-Xmx4g \
             --stacktrace
 
@@ -95,7 +110,7 @@ jobs:
       - name: Upload unsigned APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wmkeyboard-privacy-modified-release-unsigned
+          name: wmkeyboard-gemini-only-release-unsigned
           path: app/build/outputs/apk/intl/release/*.apk
           if-no-files-found: error
           retention-days: 7
