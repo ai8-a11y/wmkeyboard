@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.core.netlog
 
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.common.R
+import com.wasimaster.wmkeyboard.config.BuildConfig
 
 /**
  * What the offline build (no internet permission, see [InternetPermission])
@@ -37,8 +38,14 @@ object OfflineBuild {
      * this build chose it. A standard build whose permission the system
      * switched off is not this build, and keeps everything: the permission
      * can be switched back on there.
+     *
+     * The privacy variant that keeps the permission for Gemini Transcribe
+     * only ([BuildConfig.GEMINI_ONLY_NETWORK]) counts as this build too:
+     * NetLog and InternetGate refuse every request but that one, so the
+     * same features stay hidden and importing a file stays the way to add
+     * one.
      */
-    val isThisBuild: Boolean get() = !InternetPermission.declared
+    val isThisBuild: Boolean get() = !InternetPermission.declared || BuildConfig.GEMINI_ONLY_NETWORK
 
     /** [online] for a service the app talks to (search, AI, a server, the updater). */
     @StringRes
