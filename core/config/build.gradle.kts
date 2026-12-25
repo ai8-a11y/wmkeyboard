@@ -25,6 +25,32 @@ val localProperties = Properties().apply {
 
 fun apiKey(propertyName: String, envName: String): String =
     localProperties.getProperty(propertyName)?.trim()
+
+plugins {
+    alias(libs.plugins.android.library)
+    // Applied at the root with their versions; see build.gradle.kts there.
+    id("org.jetbrains.kotlinx.kover")
+    id("com.autonomousapps.dependency-analysis")
+}
+
+// Coverage for the root's merged report (`./gradlew koverHtmlReportUnit`):
+// this module's debug unit tests.
+kover {
+    currentProject {
+        createVariant("unit") { add("debug") }
+    }
+}
+
+// Build-wide flags and API keys for library modules. The app module keeps its
+// own copies of these fields for the app-package screens; both read the same
+// local.properties / environment values, so they cannot drift.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun apiKey(propertyName: String, envName: String): String =
+    localProperties.getProperty(propertyName)?.trim()
         ?: System.getenv(envName)?.trim()
         ?: ""
 
@@ -89,6 +115,9 @@ android {
         // at startup means the in-app log screen is unreachable. Off by default;
         // build with -Pwmkb.enableCrashScreen=true.
         buildConfigField("Boolean", "ENABLE_CRASH_SCREEN", "${flag("wmkb.enableCrashScreen", "WMKB_ENABLE_CRASH_SCREEN")}")
+        // Privacy variant: INTERNET stays declared, but the only network the
+        // build may use is Gemini Transcribe (see NetLog / InternetGate).
+        buildConfigField("Boolean", "GEMINI_ONLY_NETWORK", "${flag("wmkb.geminiOnlyNetwork", "WMKB_GEMINI_ONLY_NETWORK")}")
         // The features built on Google's SDKs (ML Kit, LiteRT, LiteRT-LM):
         // every build has them except F-Droid's, which may carry no Google
         // artifact (fdroid/README.md). Grammar is Harper, open source, so it
