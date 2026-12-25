@@ -3,16 +3,6 @@ name: Privacy-modified build
 # Builds the privacy-modified variant (branch privacy-modified-no-network)
 # on a GitHub runner instead of a small local machine:
 #   -Pwmkb.enableFdroid=true   no Google SDKs, no ML Kit telemetry path
-#   -Pwmkb.noInternet=true     no INTERNET permission in the manifest
-#   -Pwmkb.noLocation=true     no location permission
-#   -Pwmkb.nativeDelivery=false  native libraries ship in the APK, nothing
-#                                is fetched after install
-#   -Pwmkb.abi=arm64-v8a       arm64 only, like the previous fast build;
-#                                carries ABI digit 2 in the versionCode, so
-
-# Builds the privacy-modified variant (branch privacy-modified-no-network)
-# on a GitHub runner instead of a small local machine:
-#   -Pwmkb.enableFdroid=true   no Google SDKs, no ML Kit telemetry path
 #   -Pwmkb.geminiOnlyNetwork=true  INTERNET is declared, but NetLog and
 #                                InternetGate refuse every request except
 #                                Gemini Transcribe; all other network UI
